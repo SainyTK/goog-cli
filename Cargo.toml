@@ -1,6 +1,6 @@
 [package]
 name = "goog"
-version = "0.2.19-preview.1"
+version = "0.2.19"
 edition = "2021"
 license = "MIT"
 
