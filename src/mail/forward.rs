@@ -66,7 +66,10 @@ impl ForwardedMessage {
 
     fn forward_subject(&self) -> String {
         let subject = self.header("Subject").unwrap_or_default().trim();
-        if subject.len() >= 4 && subject[..4].eq_ignore_ascii_case("fwd:") {
+        if subject
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("fwd:"))
+        {
             subject.to_string()
         } else {
             format!("Fwd: {subject}")

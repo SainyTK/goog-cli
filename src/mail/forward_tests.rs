@@ -129,3 +129,19 @@ fn forward_of_plain_text_stays_plain_text_and_keeps_fwd_subject() {
         Some("---------- Forwarded message ---------\nFrom: alice@example.com\nSubject: FWD: Plan\n\n\nOriginal text")
     );
 }
+
+#[test]
+fn forward_subject_starting_with_multibyte_characters_gets_fwd_prefix() {
+    let mut payload = leaf(
+        "text/plain",
+        "",
+        vec![header("Subject", "😀 ข้อเสนอ")],
+        b"Original text",
+    );
+    payload.headers.push(header("From", "alice@example.com"));
+    let forwarded = ForwardedMessage::from_payload("thread-123".into(), &payload).unwrap();
+
+    let message = forwarded.address_forward(DraftMessage::default());
+
+    assert_eq!(message.subject, "Fwd: 😀 ข้อเสนอ");
+}

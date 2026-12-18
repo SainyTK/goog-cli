@@ -6,6 +6,9 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 
 use super::address::{same_address, split_addresses};
+use super::header::{
+    push_address_header, push_parameter_header, push_text_header, reject_header_newlines,
+};
 use super::MailError;
 
 const MIXED_BOUNDARY: &str = "goog-cli-draft-boundary";
@@ -244,7 +247,10 @@ impl RepliedMessage {
 
     fn reply_subject(&self) -> String {
         let subject = self.subject.trim();
-        if subject.len() >= 3 && subject[..3].eq_ignore_ascii_case("re:") {
+        if subject
+            .get(..3)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("re:"))
+        {
             subject.to_string()
         } else {
             format!("Re: {subject}")
@@ -540,13 +546,13 @@ fn draft_headers(message: &DraftMessage) -> Result<String, MailError> {
     push_address_header(&mut headers, "To", &message.to)?;
     push_address_header(&mut headers, "Cc", &message.cc)?;
     push_address_header(&mut headers, "Bcc", &message.bcc)?;
-    push_single_header(&mut headers, "Subject", &message.subject)?;
+    push_text_header(&mut headers, "Subject", &message.subject)?;
     if let Some(thread) = &message.thread {
         if let Some(in_reply_to) = &thread.in_reply_to {
-            push_single_header(&mut headers, "In-Reply-To", in_reply_to)?;
+            push_text_header(&mut headers, "In-Reply-To", in_reply_to)?;
         }
         if let Some(references) = &thread.references {
-            push_single_header(&mut headers, "References", references)?;
+            push_text_header(&mut headers, "References", references)?;
         }
     }
     Ok(headers)
@@ -555,22 +561,26 @@ fn draft_headers(message: &DraftMessage) -> Result<String, MailError> {
 fn draft_attachment_part(attachment: &DraftAttachment) -> Result<String, MailError> {
     reject_header_newlines("Attachment filename", &attachment.filename)?;
     reject_header_newlines("Attachment content type", &attachment.content_type)?;
-    let filename = quote_header_parameter(&attachment.filename);
     let disposition = if attachment.content_id.is_some() {
         "inline"
     } else {
         "attachment"
     };
     let mut part = String::new();
-    part.push_str(&format!(
-        "Content-Type: {}; name=\"{}\"\r\n",
-        attachment.content_type, filename
-    ));
-    part.push_str(&format!(
-        "Content-Disposition: {disposition}; filename=\"{filename}\"\r\n"
-    ));
+    push_parameter_header(
+        &mut part,
+        "Content-Type",
+        &attachment.content_type,
+        ("name", &attachment.filename),
+    )?;
+    push_parameter_header(
+        &mut part,
+        "Content-Disposition",
+        disposition,
+        ("filename", &attachment.filename),
+    )?;
     if let Some(content_id) = &attachment.content_id {
-        push_single_header(&mut part, "Content-ID", content_id)?;
+        push_text_header(&mut part, "Content-ID", content_id)?;
     }
     part.push_str("Content-Transfer-Encoding: base64\r\n");
     part.push_str("\r\n");
@@ -578,10 +588,6 @@ fn draft_attachment_part(attachment: &DraftAttachment) -> Result<String, MailErr
         &base64::engine::general_purpose::STANDARD.encode(&attachment.data),
     ));
     Ok(part)
-}
-
-fn quote_header_parameter(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 fn wrap_base64(data: &str) -> String {
@@ -595,35 +601,6 @@ fn wrap_base64(data: &str) -> String {
         wrapped.push_str("\r\n");
     }
     wrapped
-}
-
-fn push_address_header(
-    message: &mut String,
-    name: &str,
-    values: &[String],
-) -> Result<(), MailError> {
-    if values.is_empty() {
-        return Ok(());
-    }
-    push_single_header(message, name, &values.join(", "))
-}
-
-fn push_single_header(message: &mut String, name: &str, value: &str) -> Result<(), MailError> {
-    reject_header_newlines(name, value)?;
-    message.push_str(name);
-    message.push_str(": ");
-    message.push_str(value);
-    message.push_str("\r\n");
-    Ok(())
-}
-
-fn reject_header_newlines(name: &str, value: &str) -> Result<(), MailError> {
-    if value.contains('\n') || value.contains('\r') {
-        return Err(MailError::InvalidInput(format!(
-            "{name} header cannot contain newlines"
-        )));
-    }
-    Ok(())
 }
 
 fn normalize_body_newlines(body: &str) -> String {
