@@ -3,6 +3,7 @@ pub mod draft;
 pub mod draft_reference;
 pub mod error;
 mod forward;
+mod header;
 pub mod label;
 pub mod mailbox;
 mod send;
